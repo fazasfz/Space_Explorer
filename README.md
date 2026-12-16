@@ -1,61 +1,108 @@
-# SpaceExplorer 2.0
+# 🌌 SpaceExplorer 2.0
 
-**SpaceExplorer 2.0** is a mobile-first, full-stack astronomy and stargazing web application built with **React**, **Express**, **MongoDB Atlas**, and **Google Gemini AI**. It brings together real-time local sky visibility, an interactive Stellarium planetarium, a personal observation log, an AI astronomy guide, and open-science data credits inside a dark-glass mission-control interface.
+**SpaceExplorer 2.0** is a mobile-first, full-stack astronomy and stargazing web application built with **React**, **Express**, **MongoDB Atlas**, and **Google Gemini AI**. It brings together real-time local sky visibility, an interactive Stellarium planetarium, a personal observation journal, an AI astronomy companion, and open-science data credits inside a dark-glass mission-control interface.
 
----
-
-## Features & Pages
-
-1. **Tonight's Sky (`/tonight`)**
-   - **Interactive Sky Hero:** Detects your GPS location (with manual city search fallback), fetches live cloud cover, visibility, temperature, and sunset via Open-Meteo, calculates exact Moon phase & illumination with `astronomy-engine`, lets you adjust local light pollution (Bortle 1–9), and splits tonight's visible planets, stars, and deep-sky targets into **Naked Eye** vs. **Needs Telescope**.
-   - **This Week in Space:** Live spaceflight news & NASA APOD dispatches from Spaceflight News API v4 (cached via Express + MongoDB).
-   - **Learn:** Direct access and optional inline 3D preview of **NASA's Eyes on the Solar System**.
-2. **My Sky (`/my-sky`)**
-   - Full-viewport embedded **Stellarium Web** interactive planetarium.
-3. **Observation Log (`/observations`)**
-   - Personal astronomy journal backed by MongoDB Atlas (with offline `localStorage` fallback), live VirtualSky viewport, seeing/Bortle/star-rating logging, and a 6-month Chart.js activity bar chart.
-4. **Space Guide (`/guide`) + Persistent Floating Icon**
-   - Mobile-first AI astronomy chatbot powered by **Google Gemini (`gemini-3.5-flash-lite`)**, aware of your current sky conditions, with `localStorage` chat history and an always-available floating button across all pages.
-5. **Cosmic Credits (`/credits`)**
-   - Filterable directory crediting every external API, ephemeris engine, planetarium embed, and open-source library powering the app.
+> 🚀 **Live App:** [Open SpaceExplorer 2.0](https://your-live-app-link.vercel.app) *(replace with your live Vercel URL once deployed)*  
+> 📂 **Open Source:** This codebase is publicly open to browse, learn from, fork, and build upon.
 
 ---
 
-## Tech Stack
+## ✨ Pages & Features
+
+| Route | Page | Highlights |
+| :--- | :--- | :--- |
+| `/tonight` | **Tonight's Sky** | **Interactive Sky Hero:** GPS auto-location + worldwide city search, live cloud cover & visibility, exact Moon phase & illumination, interactive Bortle 1–9 light-pollution slider, and live **Naked Eye** vs. **Needs Telescope** target lists.<br>**This Week in Space:** Real-time space news & NASA APOD dispatches.<br>**Learn:** Direct link and optional inline 3D preview of **NASA's Eyes on the Solar System**. |
+| `/my-sky` | **My Sky** | Full-viewport embedded **Stellarium Web** interactive star map. |
+| `/observations` | **Observation Log** | Personal stargazing journal backed by MongoDB Atlas (with offline `localStorage` fallback), live VirtualSky viewport, seeing/Bortle/star-rating logging, and a 6-month Chart.js activity bar chart. |
+| `/guide` | **Space Guide** | Sky-aware AI astronomy chatbot powered by **Google Gemini (`gemini-3.5-flash-lite`)**, storing chat history in `localStorage`, paired with a persistent floating Space Guide icon on every page. |
+| `/credits` | **Cosmic Credits** | Interactive, filterable credits page documenting every external API, planetarium engine, and open-source tool powering the app. |
+
+---
+
+## 🛠️ Architecture & Tech Stack
 
 | Layer | Technology |
 | :--- | :--- |
 | **Frontend** | React 19, Vite, React Router, `astronomy-engine`, Chart.js, tsParticles |
 | **Backend** | Node.js, Express 5, `@google/genai` (Gemini API) |
-| **Database** | MongoDB Atlas (via Mongoose) |
-| **Deployment** | Split — **Vercel** (Frontend) + **Render** (Backend) + **MongoDB Atlas** |
+| **Database** | MongoDB Atlas (Mongoose) |
+| **Hosting** | **Vercel** (Frontend) · **Render** (Backend API) · **MongoDB Atlas** (Database) |
+
+### Backend API & Database
+- **MongoDB Models:**
+  - `Observation` — Persists sky observation logs (`objectName`, `objectType`, `constellation`, `observedAt`, `locationName`, `equipment`, `seeing`, `bortleScale`, `photoUrl`, `notes`, `rating`).
+  - `DailyCache` — Caches external space-news feeds for fast loading and rate-limit protection.
+- **API Endpoints:**
+  - `GET /api/health` — Live service health check
+  - `GET /api/tonight/news` — Cached Spaceflight News v4 dispatches
+  - `GET / POST / DELETE /api/observations` — Observation Log CRUD
+  - `POST /api/guide/chat` — Sky-context-aware Gemini AI chat endpoint
 
 ---
 
-## Quick Start (Local Development)
+## 🛰️ External Data Sources & Credits
 
-### 1. Backend
-```bash
-cd SpaceExplorer2.0/backend
-npm install
-cp .env.example .env
-# Fill in MONGO_URI and GEMINI_API_KEY inside .env
-npm run dev
-```
-
-### 2. Frontend
-```bash
-cd SpaceExplorer2.0/frontend
-npm install
-npm run dev
-```
-Open `http://localhost:5173` (API runs on `http://localhost:5000`).
+| Source | Used On | Data / Experience |
+| :--- | :--- | :--- |
+| [Open-Meteo](https://open-meteo.com/) | Tonight's Sky | Real-time cloud cover, visibility, humidity, temperature, sunset/sunrise, and city geocoding |
+| [Astronomy Engine](https://github.com/cosinekitty/astronomy) | Tonight's Sky | On-device ephemeris math for Moon phase, illumination %, and planet/deep-sky positions |
+| [BigDataCloud](https://www.bigdatacloud.com/) | Tonight's Sky | Reverse geocoding GPS coordinates into city/country names |
+| [Spaceflight News API v4](https://spaceflightnewsapi.net/) | Tonight's Sky | Live space journalism & NASA APOD dispatches |
+| [NASA's Eyes on the Solar System](https://eyes.nasa.gov/apps/solar-system/#/home) | Tonight's Sky (Learn) | Real-time 3D solar system and active NASA mission visualization |
+| [Stellarium Web](https://stellarium-web.org/) | My Sky | Full-screen interactive planetarium star map |
+| [LCO VirtualSky](https://virtualsky.lco.global/) | Observation Log | Coordinate-centered celestial sky viewport |
+| [Google Gemini API](https://ai.google.dev/) | Space Guide | Conversational AI astronomy assistant (`gemini-3.5-flash-lite`) |
 
 ---
 
-## Deployment (Vercel + Render + MongoDB Atlas)
+## 📁 Project Structure
 
-- **Backend (Render):** Root directory `SpaceExplorer2.0/backend`, Build `npm install`, Start `npm start`. Set env vars `MONGO_URI`, `GEMINI_API_KEY`, and `FRONTEND_URL`. Verify at `/api/health`.
-- **Frontend (Vercel):** Root directory `SpaceExplorer2.0/frontend` (`vercel.json` handles SPA routing). Set env var `VITE_API_URL=https://<your-render-service>.onrender.com/api`.
-
-For full architecture details, API endpoints, and file structure, see [SpaceExplorer2.0/README.md](./SpaceExplorer2.0/README.md).
+```text
+SpaceExplorer2.0/
+├── backend/
+│   ├── config/db.js
+│   ├── models/
+│   │   ├── DailyCache.js
+│   │   └── Observation.js
+│   ├── routes/
+│   │   ├── guide.js
+│   │   ├── observation.js
+│   │   └── tonight.js
+│   ├── seed.js
+│   ├── server.js
+│   └── package.json
+└── frontend/
+    ├── index.html
+    ├── package.json
+    ├── vercel.json
+    ├── vite.config.js
+    └── src/
+        ├── App.jsx
+        ├── main.jsx
+        ├── components/
+        │   ├── ConfirmModal.jsx
+        │   ├── EmptyState.jsx
+        │   ├── GuideFab.jsx
+        │   ├── Header.jsx
+        │   ├── Navigation.jsx
+        │   ├── ObservationsChart.jsx
+        │   ├── SlidePanel.jsx
+        │   └── Starfield.jsx
+        ├── context/
+        │   └── ToastContext.jsx
+        ├── pages/
+        │   ├── CreditsPage.jsx
+        │   ├── MySkyPage.jsx
+        │   ├── ObservationsPage.jsx
+        │   ├── SpaceGuidePage.jsx
+        │   └── TonightPage.jsx
+        ├── services/
+        │   ├── api.js
+        │   └── skyCalculator.js
+        └── styles/
+            ├── animations.css
+            ├── base.css
+            ├── components.css
+            ├── layout.css
+            └── pages.css
+```
