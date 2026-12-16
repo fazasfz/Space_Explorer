@@ -58,7 +58,7 @@
 ## 📁 Project Structure
 
 ```text
-SpaceExplorer2.0/
+SpaceExplorer/
 ├── backend/
 │   ├── config/db.js
 │   ├── models/
