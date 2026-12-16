@@ -1,13 +1,13 @@
-# 🌌 SpaceExplorer 2.0
+#  SpaceExplorer 2.0
 
 **SpaceExplorer 2.0** is a mobile-first, full-stack astronomy and stargazing web application built with **React**, **Express**, **MongoDB Atlas**, and **Google Gemini AI**. It brings together real-time local sky visibility, an interactive Stellarium planetarium, a personal observation journal, an AI astronomy companion, and open-science data credits inside a dark-glass mission-control interface.
 
-> 🚀 **Live App:** [Open SpaceExplorer 2.0](https://your-live-app-link.vercel.app) *(replace with your live Vercel URL once deployed)*  
-> 📂 **Open Source:** This codebase is publicly open to browse, learn from, fork, and build upon.
+>  **Live App:** [Open SpaceExplorer 2.0](https://your-live-app-link.vercel.app) *(replace with your live Vercel URL once deployed)*  
+>  **Open Source:** This codebase is publicly open to browse, learn from, fork, and build upon.
 
 ---
 
-## ✨ Pages & Features
+##  Pages & Features
 
 | Route | Page | Highlights |
 | :--- | :--- | :--- |
@@ -19,7 +19,7 @@
 
 ---
 
-## 🛠️ Architecture & Tech Stack
+##  Architecture & Tech Stack
 
 | Layer | Technology |
 | :--- | :--- |
@@ -40,7 +40,7 @@
 
 ---
 
-## 🛰️ External Data Sources & Credits
+##  External Data Sources & Credits
 
 | Source | Used On | Data / Experience |
 | :--- | :--- | :--- |
@@ -55,7 +55,7 @@
 
 ---
 
-## 📁 Project Structure
+##  Project Structure
 
 ```text
 SpaceExplorer/
