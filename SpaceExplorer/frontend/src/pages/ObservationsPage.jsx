@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ConfirmModal from '../components/ConfirmModal';
 import EmptyState from '../components/EmptyState';
 import ObservationsChart from '../components/ObservationsChart';
-import SlidePanel from '../components/SlidePanel';
 import { useToast } from '../context/ToastContext';
 import {
   addObservation,
   deleteObservation,
   formatDate,
-  getObservations
+  getObservations,
+  updateObservation
 } from '../services/api';
 
 const TONIGHT_SUGGESTIONS = [
@@ -28,12 +28,6 @@ const TYPE_ICONS = {
   Other: '🔭'
 };
 
-function getLocalDatetimeString() {
-  const localTime = new Date();
-  localTime.setMinutes(localTime.getMinutes() - localTime.getTimezoneOffset());
-  return localTime.toISOString().slice(0, 16);
-}
-
 function getSeeingColor(seeingVal) {
   const map = {
     excellent: '#00ff88',
@@ -43,38 +37,33 @@ function getSeeingColor(seeingVal) {
   return map[(seeingVal || 'good').toLowerCase()] || 'var(--text-secondary)';
 }
 
+function createEmptyForm(locationLabel = '') {
+  return {
+    target: '',
+    objectType: 'Other',
+    constellation: '',
+    equipment: '',
+    location: locationLabel,
+    seeing: 'good',
+    bortle: 5,
+    rating: 4,
+    photo: '',
+    notes: ''
+  };
+}
+
 export default function ObservationsPage() {
   const { showToast } = useToast();
 
   const [observations, setObservations] = useState([]);
   const [coords, setCoords] = useState({ lat: '33.2639', lon: '73.3035', label: '' });
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [form, setForm] = useState(() => createEmptyForm(''));
+  const [editingId, setEditingId] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState(null);
 
-  // Inline form state
-  const [inlineForm, setInlineForm] = useState({
-    target: '',
-    equipment: '',
-    location: '',
-    weather: '',
-    photo: '',
-    notes: ''
-  });
-
-  // Slide-in panel detailed form state
-  const [panelForm, setPanelForm] = useState({
-    object: '',
-    objectType: '',
-    constellation: '',
-    datetime: getLocalDatetimeString(),
-    location: '',
-    equipment: '',
-    photoUrl: '',
-    seeing: 'good',
-    bortle: 5,
-    notes: '',
-    rating: 3
-  });
+  const formCardRef = useRef(null);
+  const targetInputRef = useRef(null);
 
   const loadObservations = useCallback(async () => {
     const data = await getObservations();
@@ -88,7 +77,7 @@ export default function ObservationsPage() {
   useEffect(() => {
     if (!navigator.geolocation) {
       setCoords((prev) => ({ ...prev, label: 'Global Range Vector' }));
-      setInlineForm((prev) => (prev.location ? prev : { ...prev, location: 'Global Range Vector' }));
+      setForm((prev) => (prev.location ? prev : { ...prev, location: 'Global Range Vector' }));
       return;
     }
 
@@ -98,13 +87,11 @@ export default function ObservationsPage() {
         const lon = pos.coords.longitude.toFixed(4);
         const formatted = `LAT: ${lat}° / LON: ${lon}°`;
         setCoords({ lat, lon, label: formatted });
-        setInlineForm((prev) => (prev.location ? prev : { ...prev, location: formatted }));
+        setForm((prev) => (prev.location ? prev : { ...prev, location: formatted }));
       },
       () => {
         setCoords((prev) => ({ ...prev, label: 'Global Range Vector' }));
-        setInlineForm((prev) =>
-          prev.location ? prev : { ...prev, location: 'Global Range Vector' }
-        );
+        setForm((prev) => (prev.location ? prev : { ...prev, location: 'Global Range Vector' }));
       }
     );
   }, []);
@@ -127,101 +114,111 @@ export default function ObservationsPage() {
     return { total, favorite, excellentCount };
   }, [observations]);
 
-  const handleOpenPanel = () => {
-    setPanelForm({
-      object: '',
-      objectType: '',
-      constellation: '',
-      datetime: getLocalDatetimeString(),
-      location: coords.label || 'Global Range Vector',
-      equipment: '',
-      photoUrl: '',
-      seeing: 'good',
-      bortle: 5,
-      notes: '',
-      rating: 3
-    });
-    setPanelOpen(true);
+  const scrollToForm = () => {
+    formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => targetInputRef.current?.focus(), 250);
   };
 
-  const handleInlineSubmit = async (e) => {
+  const handleStartEdit = (obs) => {
+    const id = String(obs._id || obs.id);
+    setEditingId(id);
+    setForm({
+      target: obs.objectName || obs.object || obs.targetName || '',
+      objectType: obs.objectType || obs.type || 'Other',
+      constellation: obs.constellation || '',
+      equipment: obs.equipment || '',
+      location: obs.locationName || obs.location || obs.coordinates || coords.label || '',
+      seeing: typeof obs.seeing === 'string' ? obs.seeing.toLowerCase() : 'good',
+      bortle: Number(obs.bortleScale ?? obs.bortle ?? 5),
+      rating: Number(obs.rating ?? 4),
+      photo: obs.photoUrl || obs.photo || '',
+      notes: obs.notes || ''
+    });
+    scrollToForm();
+  };
+
+  const handleCancelEdit = () => {
+    setEditingId(null);
+    setForm(createEmptyForm(coords.label || ''));
+  };
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    const target = inlineForm.target.trim();
-    if (!target) return;
+    const target = form.target.trim();
+    if (!target || submitting) return;
 
-    const weather = inlineForm.weather.trim() || 'Clear Sky';
-    const notesText = inlineForm.notes.trim() || 'No notes appended.';
-    const locationText = inlineForm.location.trim() || coords.label || 'Global Range Vector';
-
-    const newRecord = {
-      id: `obs-${Date.now()}`,
+    setSubmitting(true);
+    const locationText = form.location.trim() || coords.label || 'Global Range Vector';
+    const payload = {
       object: target,
       objectName: target,
-      objectType: 'Other',
-      equipment: inlineForm.equipment.trim() || 'Bare Eye / Binoculars',
+      objectType: form.objectType || 'Other',
+      constellation: form.constellation.trim(),
+      equipment: form.equipment.trim() || 'Bare Eye / Binoculars',
       location: locationText,
       locationName: locationText,
-      notes: `[Atmosphere: ${weather}] ${notesText}`,
-      photoUrl: inlineForm.photo.trim(),
-      seeing: 'good',
-      bortle: 5,
-      bortleScale: 5,
-      rating: 4,
-      datetime: new Date().toISOString(),
-      observedAt: new Date().toISOString()
+      notes: form.notes.trim() || 'No notes appended.',
+      photoUrl: form.photo.trim(),
+      seeing: form.seeing || 'good',
+      bortle: Number(form.bortle) || 5,
+      bortleScale: Number(form.bortle) || 5,
+      rating: Number(form.rating) || 4
     };
 
-    await addObservation(newRecord);
-    showToast(`Observation of ${target} logged!`, 'success');
-    setInlineForm({
-      target: '',
-      equipment: '',
-      location: coords.label || '',
-      weather: '',
-      photo: '',
-      notes: ''
-    });
-    await loadObservations();
-  };
+    try {
+      if (editingId) {
+        await updateObservation(editingId, payload);
+        showToast(`Observation of ${target} updated!`, 'success');
+        setEditingId(null);
+      } else {
+        const nowIso = new Date().toISOString();
+        await addObservation({
+          ...payload,
+          id: `obs-${Date.now()}`,
+          datetime: nowIso,
+          observedAt: nowIso
+        });
+        showToast(`Observation of ${target} logged!`, 'success');
+      }
 
-  const handlePanelSubmit = async (e) => {
-    e.preventDefault();
-    if (!panelForm.object.trim() || !panelForm.objectType) return;
-
-    const payload = {
-      id: `obs-${Date.now()}`,
-      object: panelForm.object.trim(),
-      objectName: panelForm.object.trim(),
-      objectType: panelForm.objectType,
-      constellation: panelForm.constellation.trim(),
-      datetime: panelForm.datetime || new Date().toISOString(),
-      observedAt: panelForm.datetime || new Date().toISOString(),
-      location: panelForm.location.trim() || 'Global Range Vector',
-      locationName: panelForm.location.trim() || 'Global Range Vector',
-      equipment: panelForm.equipment.trim() || 'Bare Eye / Binoculars',
-      photoUrl: panelForm.photoUrl.trim(),
-      seeing: panelForm.seeing,
-      bortle: Number(panelForm.bortle) || 5,
-      bortleScale: Number(panelForm.bortle) || 5,
-      notes: panelForm.notes.trim() || 'No notes appended.',
-      rating: Number(panelForm.rating) || 3
-    };
-
-    await addObservation(payload);
-    setPanelOpen(false);
-    showToast(`Observation of ${payload.objectName} logged!`, 'success');
-    await loadObservations();
+      setForm(createEmptyForm(coords.label || ''));
+      await loadObservations();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleConfirmDelete = async () => {
     if (!deleteTargetId) return;
     await deleteObservation(deleteTargetId);
+    if (editingId === deleteTargetId) {
+      setEditingId(null);
+      setForm(createEmptyForm(coords.label || ''));
+    }
     setDeleteTargetId(null);
     showToast('Observation deleted', 'warning');
     await loadObservations();
   };
 
   const skyIframeSrc = `https://virtualsky.lco.global/embed/index.html?longitude=${coords.lon}&latitude=${coords.lat}&projection=stereo&constellations=true&constellationlabels=true&showposition=false&showdate=false&gradient=true`;
+
+  const inputStyle = {
+    width: '100%',
+    background: 'rgba(10,14,22,0.8)',
+    border: '1px solid var(--border-subtle)',
+    color: '#fff',
+    padding: '8px',
+    fontSize: '0.85rem',
+    borderRadius: '4px'
+  };
+
+  const labelStyle = {
+    display: 'block',
+    fontSize: '0.7rem',
+    color: 'var(--text-secondary)',
+    fontFamily: 'var(--font-mono)',
+    marginBottom: '4px'
+  };
 
   return (
     <div id="page-observations" className="page active">
@@ -238,7 +235,7 @@ export default function ObservationsPage() {
           marginBottom: 'var(--space-lg)'
         }}
       >
-        {/* Left Column: Sky Map + Inline Form */}
+        {/* Left Column: Sky Map + Unified Create / Update Form */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' }}>
           <div
             className="card card-brackets"
@@ -297,23 +294,43 @@ export default function ObservationsPage() {
           </div>
 
           <div
+            ref={formCardRef}
             className="card card-brackets"
             style={{
               background: 'rgba(20,24,35,0.4)',
               padding: 'var(--space-md)',
-              border: '1px solid var(--border-subtle)'
+              border: editingId
+                ? '1px solid var(--accent-primary)'
+                : '1px solid var(--border-subtle)',
+              boxShadow: editingId ? '0 0 24px rgba(0, 212, 255, 0.2)' : undefined
             }}
           >
-            <h3
+            <div
               style={{
-                fontFamily: 'var(--font-heading)',
-                color: '#fff',
-                fontSize: '1.1rem',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '8px',
                 marginBottom: 'var(--space-xs)'
               }}
             >
-              ✏️ RECORD NEW CELESTIAL ENCOUNTER
-            </h3>
+              <h3
+                style={{
+                  fontFamily: 'var(--font-heading)',
+                  color: '#fff',
+                  fontSize: '1.1rem',
+                  margin: 0
+                }}
+              >
+                {editingId ? '✏️ EDIT CELESTIAL ENCOUNTER' : '✏️ RECORD NEW CELESTIAL ENCOUNTER'}
+              </h3>
+              {editingId ? (
+                <span className="badge active" style={{ flexShrink: 0 }}>
+                  UPDATING
+                </span>
+              ) : null}
+            </div>
+
             <p
               style={{
                 color: 'var(--accent-primary)',
@@ -322,224 +339,218 @@ export default function ObservationsPage() {
                 marginBottom: 'var(--space-md)'
               }}
             >
-              TRANSMIT OBSERVATION LOGS INTO THE FIELD ARRAY
+              {editingId
+                ? 'MODIFY EXISTING OBSERVATION RECORD AND COMMIT CHANGES'
+                : 'TRANSMIT OBSERVATION LOGS INTO THE FIELD ARRAY'}
             </p>
 
             <form
               id="obs-log-form"
-              onSubmit={handleInlineSubmit}
+              onSubmit={handleSubmit}
               style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)' }}
             >
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-sm)' }}>
                 <div>
-                  <label
-                    htmlFor="obs-target"
-                    style={{
-                      display: 'block',
-                      fontSize: '0.7rem',
-                      color: 'var(--text-secondary)',
-                      fontFamily: 'var(--font-mono)',
-                      marginBottom: '4px'
-                    }}
-                  >
+                  <label htmlFor="obs-target" style={labelStyle}>
                     TARGET OBJECT *
                   </label>
                   <input
+                    ref={targetInputRef}
                     type="text"
                     id="obs-target"
                     required
-                    value={inlineForm.target}
-                    onChange={(e) => setInlineForm((f) => ({ ...f, target: e.target.value }))}
+                    value={form.target}
+                    onChange={(e) => setForm((f) => ({ ...f, target: e.target.value }))}
                     placeholder="e.g., Orion Nebula (M42)"
-                    style={{
-                      width: '100%',
-                      background: 'rgba(10,14,22,0.8)',
-                      border: '1px solid var(--border-subtle)',
-                      color: '#fff',
-                      padding: '8px',
-                      fontSize: '0.85rem',
-                      borderRadius: '4px'
-                    }}
+                    style={inputStyle}
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="obs-equipment"
-                    style={{
-                      display: 'block',
-                      fontSize: '0.7rem',
-                      color: 'var(--text-secondary)',
-                      fontFamily: 'var(--font-mono)',
-                      marginBottom: '4px'
-                    }}
+                  <label htmlFor="obs-type" style={labelStyle}>
+                    OBJECT TYPE
+                  </label>
+                  <select
+                    id="obs-type"
+                    value={form.objectType}
+                    onChange={(e) => setForm((f) => ({ ...f, objectType: e.target.value }))}
+                    style={inputStyle}
                   >
+                    <option value="Planet">Planet</option>
+                    <option value="Star">Star</option>
+                    <option value="Galaxy">Galaxy</option>
+                    <option value="Nebula">Nebula</option>
+                    <option value="Comet">Comet</option>
+                    <option value="Satellite">Satellite</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-sm)' }}>
+                <div>
+                  <label htmlFor="obs-equipment" style={labelStyle}>
                     APPARATUS OPTICAL GEAR *
                   </label>
                   <input
                     type="text"
                     id="obs-equipment"
                     required
-                    value={inlineForm.equipment}
-                    onChange={(e) => setInlineForm((f) => ({ ...f, equipment: e.target.value }))}
+                    value={form.equipment}
+                    onChange={(e) => setForm((f) => ({ ...f, equipment: e.target.value }))}
                     placeholder="e.g., 8-inch Dobson Reflector"
-                    style={{
-                      width: '100%',
-                      background: 'rgba(10,14,22,0.8)',
-                      border: '1px solid var(--border-subtle)',
-                      color: '#fff',
-                      padding: '8px',
-                      fontSize: '0.85rem',
-                      borderRadius: '4px'
-                    }}
+                    style={inputStyle}
+                  />
+                </div>
+                <div>
+                  <label htmlFor="obs-constellation" style={labelStyle}>
+                    CONSTELLATION (OPTIONAL)
+                  </label>
+                  <input
+                    type="text"
+                    id="obs-constellation"
+                    value={form.constellation}
+                    onChange={(e) => setForm((f) => ({ ...f, constellation: e.target.value }))}
+                    placeholder="e.g., Orion, Ursa Major"
+                    style={inputStyle}
                   />
                 </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-sm)' }}>
                 <div>
-                  <label
-                    htmlFor="obs-location"
-                    style={{
-                      display: 'block',
-                      fontSize: '0.7rem',
-                      color: 'var(--text-secondary)',
-                      fontFamily: 'var(--font-mono)',
-                      marginBottom: '4px'
-                    }}
-                  >
+                  <label htmlFor="obs-location" style={labelStyle}>
                     COORDINATES / POSITION LOG
                   </label>
                   <input
                     type="text"
                     id="obs-location"
-                    value={inlineForm.location}
-                    onChange={(e) => setInlineForm((f) => ({ ...f, location: e.target.value }))}
+                    value={form.location}
+                    onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
                     placeholder="Detecting telemetry location..."
-                    style={{
-                      width: '100%',
-                      background: 'rgba(10,14,22,0.8)',
-                      border: '1px solid var(--border-subtle)',
-                      color: '#fff',
-                      padding: '8px',
-                      fontSize: '0.85rem',
-                      borderRadius: '4px'
-                    }}
+                    style={inputStyle}
                   />
                 </div>
                 <div>
-                  <label
-                    htmlFor="obs-weather"
-                    style={{
-                      display: 'block',
-                      fontSize: '0.7rem',
-                      color: 'var(--text-secondary)',
-                      fontFamily: 'var(--font-mono)',
-                      marginBottom: '4px'
-                    }}
-                  >
-                    ATMOSPHERIC INDEX
+                  <label style={labelStyle}>SEEING CONDITIONS</label>
+                  <div className="toggle-group">
+                    {['poor', 'good', 'excellent'].map((level) => (
+                      <button
+                        key={level}
+                        type="button"
+                        className={`toggle-btn${form.seeing === level ? ' active' : ''}`}
+                        onClick={() => setForm((f) => ({ ...f, seeing: level }))}
+                      >
+                        {level.charAt(0).toUpperCase() + level.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-sm)', alignItems: 'center' }}>
+                <div>
+                  <label htmlFor="obs-bortle" style={labelStyle}>
+                    BORTLE SCALE (1–9):{' '}
+                    <span style={{ color: 'var(--accent-primary)' }}>{form.bortle}</span>
                   </label>
                   <input
-                    type="text"
-                    id="obs-weather"
-                    value={inlineForm.weather}
-                    onChange={(e) => setInlineForm((f) => ({ ...f, weather: e.target.value }))}
-                    placeholder="e.g., Clear Sky, Stable Seeing"
-                    style={{
-                      width: '100%',
-                      background: 'rgba(10,14,22,0.8)',
-                      border: '1px solid var(--border-subtle)',
-                      color: '#fff',
-                      padding: '8px',
-                      fontSize: '0.85rem',
-                      borderRadius: '4px'
-                    }}
+                    id="obs-bortle"
+                    className="form-range"
+                    type="range"
+                    min="1"
+                    max="9"
+                    value={form.bortle}
+                    onChange={(e) => setForm((f) => ({ ...f, bortle: Number(e.target.value) }))}
                   />
+                </div>
+                <div>
+                  <label style={labelStyle}>SIGHTING RATING</label>
+                  <div className="star-rating">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <span
+                        key={n}
+                        role="button"
+                        tabIndex={0}
+                        className={`star${n <= form.rating ? ' active' : ''}`}
+                        onClick={() => setForm((f) => ({ ...f, rating: n }))}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setForm((f) => ({ ...f, rating: n }));
+                          }
+                        }}
+                      >
+                        ★
+                      </span>
+                    ))}
+                  </div>
                 </div>
               </div>
 
               <div>
-                <label
-                  htmlFor="obs-photo"
-                  style={{
-                    display: 'block',
-                    fontSize: '0.7rem',
-                    color: 'var(--text-secondary)',
-                    fontFamily: 'var(--font-mono)',
-                    marginBottom: '4px'
-                  }}
-                >
+                <label htmlFor="obs-photo" style={labelStyle}>
                   ASTROPHOTOGRAPHY LINK (IMAGE URL)
                 </label>
                 <input
                   type="url"
                   id="obs-photo"
-                  value={inlineForm.photo}
-                  onChange={(e) => setInlineForm((f) => ({ ...f, photo: e.target.value }))}
+                  value={form.photo}
+                  onChange={(e) => setForm((f) => ({ ...f, photo: e.target.value }))}
                   placeholder="https://images.unsplash.com/..."
-                  style={{
-                    width: '100%',
-                    background: 'rgba(10,14,22,0.8)',
-                    border: '1px solid var(--border-subtle)',
-                    color: '#fff',
-                    padding: '8px',
-                    fontSize: '0.85rem',
-                    borderRadius: '4px'
-                  }}
+                  style={inputStyle}
                 />
               </div>
 
               <div>
-                <label
-                  htmlFor="obs-notes"
-                  style={{
-                    display: 'block',
-                    fontSize: '0.7rem',
-                    color: 'var(--text-secondary)',
-                    fontFamily: 'var(--font-mono)',
-                    marginBottom: '4px'
-                  }}
-                >
+                <label htmlFor="obs-notes" style={labelStyle}>
                   FIELD DESCRIPTIVE ANALYSIS
                 </label>
                 <textarea
                   id="obs-notes"
                   rows={3}
-                  value={inlineForm.notes}
-                  onChange={(e) => setInlineForm((f) => ({ ...f, notes: e.target.value }))}
+                  value={form.notes}
+                  onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
                   placeholder="Describe star clustering configurations or nebula visual features..."
-                  style={{
-                    width: '100%',
-                    background: 'rgba(10,14,22,0.8)',
-                    border: '1px solid var(--border-subtle)',
-                    color: '#fff',
-                    padding: '8px',
-                    fontSize: '0.85rem',
-                    borderRadius: '4px',
-                    resize: 'none',
-                    fontFamily: 'inherit'
-                  }}
+                  style={{ ...inputStyle, resize: 'none', fontFamily: 'inherit' }}
                 />
               </div>
 
-              <button
-                type="submit"
-                style={{
-                  background: 'transparent',
-                  border: '1px solid var(--accent-primary)',
-                  color: 'var(--accent-primary)',
-                  padding: '10px',
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: '0.85rem',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                  borderRadius: '4px',
-                  marginTop: '4px',
-                  fontWeight: 'bold'
-                }}
-              >
-                ⚡ COMMIT JOURNAL ENTRY
-              </button>
+              <div style={{ display: 'flex', gap: 'var(--space-sm)', marginTop: '4px' }}>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  style={{
+                    flex: 1,
+                    background: editingId ? 'rgba(0, 212, 255, 0.14)' : 'transparent',
+                    border: '1px solid var(--accent-primary)',
+                    color: 'var(--accent-primary)',
+                    padding: '10px',
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: '0.85rem',
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease',
+                    borderRadius: '4px',
+                    fontWeight: 'bold'
+                  }}
+                >
+                  {submitting
+                    ? 'SAVING...'
+                    : editingId
+                      ? '💾 UPDATE JOURNAL ENTRY'
+                      : '⚡ COMMIT JOURNAL ENTRY'}
+                </button>
+
+                {editingId ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={handleCancelEdit}
+                    style={{ borderRadius: '4px' }}
+                  >
+                    Cancel
+                  </button>
+                ) : null}
+              </div>
             </form>
           </div>
         </div>
@@ -738,20 +749,22 @@ export default function ObservationsPage() {
               {observations.length === 0 ? (
                 <EmptyState
                   title="No Observations Yet"
-                  description="Start logging your night sky observations!"
-                  actionLabel="Log Observation"
-                  onAction={handleOpenPanel}
+                  description="Start logging your night sky observations using the form on the left!"
+                  actionLabel="Focus Log Form"
+                  onAction={scrollToForm}
                 />
               ) : (
                 observations.map((o, i) => {
                   const obsId = String(o._id || o.id || i);
+                  const isBeingEdited = editingId === obsId;
                   const seeingVal = typeof o.seeing === 'string' ? o.seeing : 'good';
                   const seeingColor = getSeeingColor(seeingVal);
                   const rawDate = o.observedAt || o.datetime || o.date || new Date().toISOString();
                   const displayDate = formatDate(String(rawDate).split('T')[0]);
                   const photoUrl = o.photoUrl || o.photo || '';
                   const displayName = o.objectName || o.object || o.targetName || 'Unknown Object';
-                  const displayLocation = o.locationName || o.location || o.coordinates || 'Global Range';
+                  const displayLocation =
+                    o.locationName || o.location || o.coordinates || 'Global Range';
                   const typeKey = o.objectType || o.type || 'Other';
                   const ratingVal = Number(o.rating) || 3;
 
@@ -763,8 +776,12 @@ export default function ObservationsPage() {
                         animationDelay: `${i * 50}ms`,
                         marginBottom: 'var(--space-sm)',
                         padding: 'var(--space-md)',
-                        background: 'rgba(20,24,35,0.4)',
-                        border: '1px solid var(--border-subtle)'
+                        background: isBeingEdited
+                          ? 'rgba(0, 212, 255, 0.08)'
+                          : 'rgba(20,24,35,0.4)',
+                        border: isBeingEdited
+                          ? '1px solid var(--accent-primary)'
+                          : '1px solid var(--border-subtle)'
                       }}
                     >
                       {photoUrl ? (
@@ -894,6 +911,7 @@ export default function ObservationsPage() {
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
+                          gap: '8px',
                           borderTop: '1px dashed var(--border-subtle)',
                           paddingTop: 'var(--space-xs)',
                           fontSize: '0.75rem',
@@ -902,7 +920,7 @@ export default function ObservationsPage() {
                       >
                         <div
                           style={{
-                            maxWidth: '70%',
+                            maxWidth: '52%',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap'
@@ -911,22 +929,33 @@ export default function ObservationsPage() {
                           📍 {displayLocation}
                         </div>
                         <div className="obs-datetime">{displayDate}</div>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          style={{
-                            background: 'transparent',
-                            border: 'none',
-                            color: 'var(--accent-warn)',
-                            cursor: 'pointer',
-                            fontSize: '1.1rem',
-                            padding: '0 4px'
-                          }}
-                          aria-label={`Delete observation ${displayName}`}
-                          onClick={() => setDeleteTargetId(obsId)}
-                        >
-                          ×
-                        </button>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{ padding: '3px 8px', fontSize: '0.65rem' }}
+                            aria-label={`Edit observation ${displayName}`}
+                            onClick={() => handleStartEdit(o)}
+                          >
+                            ✎ Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              color: 'var(--accent-warn)',
+                              cursor: 'pointer',
+                              fontSize: '1.1rem',
+                              padding: '0 4px'
+                            }}
+                            aria-label={`Delete observation ${displayName}`}
+                            onClick={() => setDeleteTargetId(obsId)}
+                          >
+                            ×
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -936,210 +965,6 @@ export default function ObservationsPage() {
           </div>
         </div>
       </div>
-
-      <button
-        type="button"
-        className="fab"
-        onClick={handleOpenPanel}
-        aria-label="Log observation"
-        title="Log Observation"
-      >
-        +
-      </button>
-
-      <SlidePanel
-        isOpen={panelOpen}
-        title="Log New Observation"
-        onClose={() => setPanelOpen(false)}
-      >
-        <form id="add-obs-form" onSubmit={handlePanelSubmit}>
-          <div className="form-group">
-            <label className="form-label" htmlFor="panel-object">
-              Object Name
-            </label>
-            <input
-              id="panel-object"
-              className="form-input"
-              value={panelForm.object}
-              onChange={(e) => setPanelForm((f) => ({ ...f, object: e.target.value }))}
-              placeholder="e.g., Jupiter, M42, Andromeda"
-              required
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="panel-type">
-              Object Type
-            </label>
-            <select
-              id="panel-type"
-              className="form-select"
-              value={panelForm.objectType}
-              onChange={(e) => setPanelForm((f) => ({ ...f, objectType: e.target.value }))}
-              required
-            >
-              <option value="">Select type</option>
-              <option value="Planet">Planet</option>
-              <option value="Star">Star</option>
-              <option value="Galaxy">Galaxy</option>
-              <option value="Nebula">Nebula</option>
-              <option value="Comet">Comet</option>
-              <option value="Satellite">Satellite</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="panel-constellation">
-              Target Constellation (Optional)
-            </label>
-            <input
-              id="panel-constellation"
-              className="form-input"
-              value={panelForm.constellation}
-              onChange={(e) => setPanelForm((f) => ({ ...f, constellation: e.target.value }))}
-              placeholder="e.g., Orion, Ursa Major"
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="panel-datetime">
-              Date &amp; Time
-            </label>
-            <input
-              id="panel-datetime"
-              className="form-input"
-              type="datetime-local"
-              value={panelForm.datetime}
-              onChange={(e) => setPanelForm((f) => ({ ...f, datetime: e.target.value }))}
-              required
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="panel-location">
-              Observation Location / Coordinates
-            </label>
-            <input
-              id="panel-location"
-              className="form-input"
-              value={panelForm.location}
-              onChange={(e) => setPanelForm((f) => ({ ...f, location: e.target.value }))}
-              placeholder="Detecting position coordinates..."
-              required
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="panel-equipment">
-              Equipment Apparatus Used
-            </label>
-            <input
-              id="panel-equipment"
-              className="form-input"
-              value={panelForm.equipment}
-              onChange={(e) => setPanelForm((f) => ({ ...f, equipment: e.target.value }))}
-              placeholder="e.g., Celestron 8-inch SCT, Bare Eye"
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="panel-photo">
-              Astrophotography Image Vector Link (Optional)
-            </label>
-            <input
-              id="panel-photo"
-              className="form-input"
-              type="url"
-              value={panelForm.photoUrl}
-              onChange={(e) => setPanelForm((f) => ({ ...f, photoUrl: e.target.value }))}
-              placeholder="https://images.example.com/nebula.jpg"
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Seeing Conditions</label>
-            <div className="toggle-group">
-              {['poor', 'good', 'excellent'].map((level) => (
-                <button
-                  key={level}
-                  type="button"
-                  className={`toggle-btn${panelForm.seeing === level ? ' active' : ''}`}
-                  onClick={() => setPanelForm((f) => ({ ...f, seeing: level }))}
-                >
-                  {level.charAt(0).toUpperCase() + level.slice(1)}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="bortle-range">
-              Sky Darkness (Bortle Scale 1–9)
-            </label>
-            <input
-              id="bortle-range"
-              className="form-range"
-              type="range"
-              min="1"
-              max="9"
-              value={panelForm.bortle}
-              onChange={(e) => setPanelForm((f) => ({ ...f, bortle: Number(e.target.value) }))}
-            />
-            <div
-              style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: '0.75rem',
-                color: 'var(--accent-primary)',
-                textAlign: 'right'
-              }}
-            >
-              {panelForm.bortle}
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="panel-notes">
-              Field Notes
-            </label>
-            <textarea
-              id="panel-notes"
-              className="form-textarea"
-              value={panelForm.notes}
-              onChange={(e) => setPanelForm((f) => ({ ...f, notes: e.target.value }))}
-              placeholder="What did you observe? Track visual clarity, dust lanes, or alignment angles..."
-              style={{ minHeight: '90px' }}
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Sighting Rating</label>
-            <div className="star-rating">
-              {[1, 2, 3, 4, 5].map((n) => (
-                <span
-                  key={n}
-                  role="button"
-                  tabIndex={0}
-                  className={`star${n <= panelForm.rating ? ' active' : ''}`}
-                  onClick={() => setPanelForm((f) => ({ ...f, rating: n }))}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      setPanelForm((f) => ({ ...f, rating: n }));
-                    }
-                  }}
-                >
-                  ★
-                </span>
-              ))}
-            </div>
-          </div>
-
-          <button type="submit" className="btn btn-primary btn-full">
-            🔭 LOG ENTRY TRANSMISSION
-          </button>
-        </form>
-      </SlidePanel>
 
       <ConfirmModal
         isOpen={Boolean(deleteTargetId)}
@@ -1151,4 +976,3 @@ export default function ObservationsPage() {
     </div>
   );
 }
-

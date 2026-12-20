@@ -70,10 +70,9 @@ The home dashboard is organized into three focused sections:
 ### 3. Observation Log (`/observations`)
 A complete personal stargazing journal combining live sky tracking, structured logging, statistics, and visual analytics:
 - **Live Celestial Range Vector:** Embedded **LCO VirtualSky** star chart dynamically centered on the user's live GPS coordinates.
-- **Quick Inline Encounter Form:** Log a sighting directly on the page with target object, optical equipment, auto-detected coordinates, atmospheric index, astrophotography image URL, and descriptive field notes.
-- **Detailed Slide-In Logging Panel (FAB `+` Button):** Opens a 480px slide-over drawer with full astronomy metadata: Object Name, Object Type (`Planet`, `Star`, `Galaxy`, `Nebula`, `Comet`, `Satellite`, `Other`), Constellation, Date & Time, Coordinates, Equipment, Image URL, Seeing Conditions toggle (`Poor` / `Good` / `Excellent`), Bortle Scale `1–9` slider, Field Notes, and interactive `1–5` Star Rating.
+- **Unified Create & Update Form:** Log a new sighting or edit an existing observation directly in one unified form with target object, object type (`Planet`, `Star`, `Galaxy`, `Nebula`, `Comet`, `Satellite`, `Other`), optical equipment, constellation, auto-detected coordinates, Seeing Conditions toggle (`Poor` / `Good` / `Excellent`), Bortle Scale `1–9` slider, interactive `1–5` Star Rating, astrophotography image URL, and field notes.
 - **Live Statistics & Monthly Activity Chart:** Displays Total Logs, Favorite Object Type, Excellent Seeing Count, a *Visible Tonight Sightings* checklist, and a 6-month **Chart.js** bar chart of logged observations.
-- **Journal Matrix & Safeguarded Deletion:** Renders observation cards with optional astrophotography thumbnails, color-coded seeing/Bortle/constellation badges, ratings, and a two-click confirmation modal with shake feedback before permanently deleting an entry.
+- **Journal Matrix with Full CRUD:** Renders observation cards with optional astrophotography thumbnails, color-coded seeing/Bortle/constellation badges, ratings, an **Edit** button (`PUT /api/observations/:id`) that loads the entry into the form for updating, and a two-click confirmation modal with shake feedback before deleting (`DELETE /api/observations/:id`).
 
 ---
 
@@ -82,7 +81,7 @@ A complete personal stargazing journal combining live sky tracking, structured l
 - **Sky-Aware Responses:** Automatically attaches the user's current sky context from Tonight's Sky (city, Moon phase, illumination, cloud cover, Bortle class, and tonight's visible targets) into Gemini's system instruction so questions like *"What can I see tonight?"* receive accurate local guidance.
 - **Deep-Link & Starter Prompts:** Includes one-tap starter chips for beginners and supports `?q=...` URL queries triggered from object cards on Tonight's Sky.
 - **Client-Side Chat Persistence:** Saves conversation history (up to 40 messages) in `localStorage` with a one-click **Clear Chat** control.
-- **Always-Accessible Floating Launcher (`GuideFab`):** A persistent glowing Space Guide button stays accessible on every page (hidden only when already on `/guide`, and automatically stacked above the `+` button on `/observations` so buttons never overlap on mobile or desktop).
+- **Always-Accessible Floating Launcher (`GuideFab`):** A persistent glowing Space Guide button stays accessible in the bottom-right corner on every page (hidden only when already on `/guide`).
 
 ---
 
@@ -109,9 +108,9 @@ A complete personal stargazing journal combining live sky tracking, structured l
 │ • astronomy-engine (local)    │ • GET  /api/tonight/news                  │
 │ • Open-Meteo Weather & Geo    │ • GET  /api/observations                  │
 │ • BigDataCloud Reverse Geo    │ • POST /api/observations                  │
-│ • Stellarium Web (iframe)     │ • DELETE /api/observations/:id            │
-│ • LCO VirtualSky (iframe)     │ • POST /api/guide/chat                    │
-│ • NASA Eyes 3D (link/iframe)  │ • GET  /api/health                        │
+│ • Stellarium Web (iframe)     │ • PUT  /api/observations/:id              │
+│ • LCO VirtualSky (iframe)     │ • DELETE /api/observations/:id            │
+│ • NASA Eyes 3D (link/iframe)  │ • POST /api/guide/chat                    │
 └───────────────────────────────┴─────────────────────┬─────────────────────┘
                                                       │ HTTPS (CORS Locked)
                                                       ▼
@@ -142,6 +141,7 @@ A complete personal stargazing journal combining live sky tracking, structured l
 | `GET` | `/api/tonight/news` | Fetches latest space articles (cached 30 min in memory & MongoDB) | Returns `{ updatedAt, articles: [{ id, title, summary, url, imageUrl, newsSite, publishedAt }] }` |
 | `GET` | `/api/observations` | Retrieves all saved observation logs sorted newest first | Returns array of `Observation` documents |
 | `POST` | `/api/observations` | Saves a new observation record to MongoDB Atlas | Body: `{ objectName, objectType, constellation, observedAt, locationName, equipment, seeing, bortleScale, photoUrl, notes, rating }` → `201 Created` |
+| `PUT` | `/api/observations/:id` | Updates an existing observation record in MongoDB Atlas | Body: updated observation fields → `200 OK` with updated `Observation` document |
 | `DELETE` | `/api/observations/:id` | Permanently deletes an observation by MongoDB `_id` | Returns `{ message: "Observation deleted.", id }` |
 | `POST` | `/api/guide/chat` | Sends recent chat turns (up to 12) + optional `skyContext` to Gemini | Body: `{ messages, skyContext }` → Returns `{ reply }` |
 
@@ -250,7 +250,6 @@ SpaceExplorer/
         │   ├── Header.jsx           # Top bar with dynamic title & clickable MET timer
         │   ├── Navigation.jsx       # Mobile 5-tab bottom bar + desktop hover sidebar
         │   ├── ObservationsChart.jsx# 6-month Chart.js observation activity chart
-        │   ├── SlidePanel.jsx       # Slide-over form drawer with Escape/backdrop close
         │   └── Starfield.jsx        # Interactive tsParticles starfield background
         ├── pages/
         │   ├── TonightPage.jsx      # Page 1: Interactive Sky Hero, This Week in Space, Learn

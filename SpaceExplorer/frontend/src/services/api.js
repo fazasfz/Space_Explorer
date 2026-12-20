@@ -67,6 +67,40 @@ export async function addObservation(data) {
   return record;
 }
 
+export async function updateObservation(id, data) {
+  const body = {
+    objectName: data.objectName || data.object,
+    objectType: data.objectType || 'Other',
+    constellation: data.constellation || '',
+    locationName: data.locationName || data.location || '',
+    equipment: data.equipment || '',
+    seeing: data.seeing || 'good',
+    bortleScale: Number(data.bortleScale ?? data.bortle ?? 5),
+    photoUrl: data.photoUrl || '',
+    notes: data.notes || '',
+    rating: Number(data.rating ?? 3)
+  };
+
+  try {
+    const response = await fetch(`${SERVER_URL}/observations/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (response.ok) {
+      return await response.json();
+    }
+  } catch (err) {
+    console.warn('Observation update API offline, updating locally:', err);
+  }
+
+  const localList = getLocalObservations().map((item) =>
+    String(item._id || item.id) === String(id) ? { ...item, ...data, ...body } : item
+  );
+  saveLocalObservations(localList);
+  return { ...data, ...body, id };
+}
+
 export async function deleteObservation(id) {
   try {
     const response = await fetch(`${SERVER_URL}/observations/${id}`, {

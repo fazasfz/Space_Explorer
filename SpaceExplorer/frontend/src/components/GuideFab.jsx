@@ -9,13 +9,10 @@ export default function GuideFab() {
     return null;
   }
 
-  // Offset vertically on Observation Log so it never collides with the existing "+" FAB
-  const isObservations = location.pathname === '/observations';
-
   return (
     <button
       type="button"
-      className={`guide-fab${isObservations ? ' guide-fab-stacked' : ''}`}
+      className="guide-fab"
       onClick={() => navigate('/guide')}
       aria-label="Open Space Guide AI Assistant"
       title="Ask Space Guide AI"
@@ -37,4 +34,3 @@ export default function GuideFab() {
     </button>
   );
 }
-

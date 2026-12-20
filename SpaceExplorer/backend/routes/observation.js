@@ -54,6 +54,60 @@ router.get('/', async (req, res) => {
   }
 });
 
+router.put('/:id', async (req, res) => {
+  try {
+    const {
+      objectName,
+      object,
+      objectType,
+      constellation,
+      observedAt,
+      datetime,
+      locationName,
+      location,
+      equipment,
+      seeing,
+      bortleScale,
+      bortle,
+      photoUrl,
+      notes,
+      rating
+    } = req.body;
+
+    const updatePayload = {
+      ...(objectName || object ? { objectName: objectName || object } : {}),
+      ...(objectType !== undefined ? { objectType: objectType || 'Other' } : {}),
+      ...(constellation !== undefined ? { constellation } : {}),
+      ...(observedAt || datetime ? { observedAt: observedAt || datetime } : {}),
+      ...(locationName !== undefined || location !== undefined
+        ? { locationName: locationName ?? location }
+        : {}),
+      ...(equipment !== undefined ? { equipment } : {}),
+      ...(seeing !== undefined ? { seeing } : {}),
+      ...(bortleScale !== undefined || bortle !== undefined
+        ? { bortleScale: Number(bortleScale ?? bortle) }
+        : {}),
+      ...(photoUrl !== undefined ? { photoUrl } : {}),
+      ...(notes !== undefined ? { notes } : {}),
+      ...(rating !== undefined ? { rating: Number(rating) } : {})
+    };
+
+    const updated = await Observation.findByIdAndUpdate(req.params.id, updatePayload, {
+      returnDocument: 'after',
+      runValidators: true
+    });
+
+    if (!updated) {
+      return res.status(404).json({ message: 'Observation not found.' });
+    }
+
+    res.json(updated);
+  } catch (err) {
+    console.error('Observation update error:', err);
+    res.status(400).json({ message: err.message || 'Failed to update observation.' });
+  }
+});
+
 router.delete('/:id', async (req, res) => {
   try {
     const deleted = await Observation.findByIdAndDelete(req.params.id);
